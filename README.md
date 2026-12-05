@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://abinbinu.in"><img alt="Website: abinbinu.in" src="https://img.shields.io/badge/website-abinbinu.in-f97316?style=for-the-badge&labelColor=0a0a0c"></a>
+  <a href="https://www.linkedin.com/in/abin-binu/"><img alt="LinkedIn: abin-binu" src="https://img.shields.io/badge/linkedin-abin--binu-2f9e5b?style=for-the-badge&labelColor=0a0a0c"></a>
   <img alt="Works at CareStack" src="https://img.shields.io/badge/work-CareStack-ca8a04?style=for-the-badge&labelColor=0a0a0c">
   <img alt="Based in Thiruvananthapuram" src="https://img.shields.io/badge/based_in-Thiruvananthapuram-b91c1c?style=for-the-badge&labelColor=0a0a0c">
   <img alt="Open to opportunities" src="https://img.shields.io/badge/status-open_to_opportunities-3b5274?style=for-the-badge&labelColor=0a0a0c">
@@ -62,7 +63,7 @@ The pond is a single animated SVG with no JavaScript, which is why it moves insi
 - 💼 Software developer at **CareStack**
 - 🛠️ Backend systems in .NET, data platforms, and whatever scientific or ML problem has my attention that week
 - 🐟 Currently making things move: animals in ASCII cells, and the pond at the top of this page
-- 🌐 More at [abinbinu.in](https://abinbinu.in)
+- 🌐 More at [abinbinu.in](https://abinbinu.in), or say hi on [LinkedIn](https://www.linkedin.com/in/abin-binu/)
 
 ## 🚀 Featured projects
 
