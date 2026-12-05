@@ -1,3 +1,7 @@
+<a href="https://github.com/AZURIIEAL/ASCII-animals">
+  <img src="https://raw.githubusercontent.com/AZURIIEAL/ASCII-animals/main/docs/media/koi.gif" alt="ASCII koi swimming and racing for food pellets" width="100%">
+</a>
+
 # Hi, I'm Abin Binu 👋
 
 Powered by curiosity, caffeine, and questionable decisions.
