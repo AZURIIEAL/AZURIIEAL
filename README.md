@@ -25,9 +25,27 @@ Your name goes on the board, and every 10 feedings a new koi joins the pond.</p>
 
 | 🐟 Koi in the pond | 🍙 Times fed | 👥 Feeders | ✨ Next koi joins in |
 | :-: | :-: | :-: | :-: |
-| 7 | 0 | 0 | 10 feedings |
+| 7 | 1 | 1 | 9 feedings |
 
 </div>
+
+<details>
+<summary><b>Recent feedings</b></summary>
+
+| # | Who | When (UTC) |
+| :-: | :-- | :-- |
+| 1 | [@AZURIIEAL](https://github.com/AZURIIEAL) | 05 Dec 2026, 21:37 |
+
+</details>
+
+<details>
+<summary><b>Top feeders</b></summary>
+
+| Feedings | Who |
+| :-: | :-- |
+| 1 | [@AZURIIEAL](https://github.com/AZURIIEAL) |
+
+</details>
 
 <details>
 <summary><b>How it works</b></summary>

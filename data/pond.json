@@ -1,6 +1,17 @@
 {
-  "feeders": {},
-  "feedings": 0,
-  "last_fed": {},
-  "recent": []
+  "feeders": {
+    "AZURIIEAL": 1
+  },
+  "feedings": 1,
+  "last_fed": {
+    "AZURIIEAL": "2026-12-05T21:37:18+00:00"
+  },
+  "recent": [
+    {
+      "at": "2026-12-05T21:37:18+00:00",
+      "issue": 5,
+      "login": "AZURIIEAL",
+      "n": 1
+    }
+  ]
 }
