@@ -714,7 +714,7 @@ def main() -> None:
     args = ap.parse_args()
     svg = build(args.seed, args.fish, args.at, args.caption)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(svg, encoding="utf-8")
+    args.out.write_text(svg, encoding="utf-8", newline="\n")
     print(f"wrote {args.out} ({len(svg.encode()) / 1024:.0f} KB)")
 
 

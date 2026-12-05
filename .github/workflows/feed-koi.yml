@@ -1,0 +1,46 @@
+name: Feed the koi
+
+# Someone opened a koi|feed issue from the README. Count it, redraw the pond, thank them.
+# The script reads every open koi|feed issue through the API, so feedings that arrive while
+# a run is busy (or whose own run got cancelled by the concurrency queue) are picked up too.
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: koi-pond
+  cancel-in-progress: false
+
+jobs:
+  feed:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.issue.title, 'koi|feed')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scatter the food
+        run: python3 scripts/pond_game.py play
+
+      - name: Save the pond
+        run: |
+          git add README.md assets/koi-pond.svg data/pond.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to save."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -F .pond/commit.txt
+          git push
+
+      - name: Thank the feeders
+        run: python3 scripts/pond_game.py respond

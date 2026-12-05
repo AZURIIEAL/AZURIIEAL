@@ -13,6 +13,32 @@
   <img alt="Open to opportunities" src="https://img.shields.io/badge/status-open_to_opportunities-3b5274?style=for-the-badge&labelColor=0a0a0c">
 </p>
 
+<!-- POND:START -->
+<h2 align="center">🍙 Feed the koi</h2>
+
+<p align="center">The koi above are hungry. Drop some food in and they will race for it.<br>
+Your name goes on the board, and every 10 feedings a new koi joins the pond.</p>
+
+<p align="center"><a href="https://github.com/AZURIIEAL/AZURIIEAL/issues/new?title=koi%7Cfeed&body=Just%20press%20%2A%2ACreate%2A%2A.%20The%20koi%20will%20take%20it%20from%20here."><img alt="Feed the koi" src="https://img.shields.io/badge/%F0%9F%8D%99%20feed%20the%20koi-f97316?style=for-the-badge&labelColor=0a0a0c"></a></p>
+
+<div align="center">
+
+| 🐟 Koi in the pond | 🍙 Times fed | 👥 Feeders | ✨ Next koi joins in |
+| :-: | :-: | :-: | :-: |
+| 7 | 0 | 0 | 10 feedings |
+
+</div>
+
+<details>
+<summary><b>How it works</b></summary>
+
+The button opens an issue titled `koi|feed`. Creating it starts a [GitHub Action](.github/workflows/feed-koi.yml) that runs [`scripts/pond_game.py`](scripts/pond_game.py): it counts your feeding, redraws the pond with [`scripts/koi_pond.py`](scripts/koi_pond.py), updates this board, and closes your issue with a thank-you. You can feed once every 10 minutes.
+
+The pond is a single animated SVG with no JavaScript, which is why it moves inside a README. Each koi is a chain of cells riding a looping path, and the food is timed from that path so a fish arrives just as it lands.
+
+</details>
+<!-- POND:END -->
+
 ## 🧭 About me
 
 - 💼 Software developer at **CareStack**
