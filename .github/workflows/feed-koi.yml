@@ -1,12 +1,12 @@
 name: Feed the koi
 
-# Someone opened a koi|feed issue from the README. Count it, redraw the pond, thank them.
+# Someone opened (or reopened) a koi|feed issue. Count it, redraw the pond, thank them.
 # The script reads every open koi|feed issue through the API, so feedings that arrive while
 # a run is busy (or whose own run got cancelled by the concurrency queue) are picked up too.
 
 on:
   issues:
-    types: [opened]
+    types: [opened, reopened]
   workflow_dispatch:
 
 permissions:

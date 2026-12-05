@@ -181,7 +181,11 @@ def play() -> None:
         if "pull_request" in issue or issue["title"].strip().lower() != TITLE:
             continue
         login = issue["user"]["login"]
+        # A fresh issue counts from when it was opened (it may have waited behind another run).
+        # An old one was reopened, so it counts from now.
         created = parse_time(issue["created_at"])
+        if now() - created > timedelta(minutes=5):
+            created = now()
         if issue["user"].get("type") == "Bot" or not LOGIN.match(login):
             replies.append({"number": issue["number"], "reason": "not planned",
                             "body": "Only people can feed the koi. 🐟"})
