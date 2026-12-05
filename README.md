@@ -1,5 +1,5 @@
 <a href="https://github.com/AZURIIEAL/ASCII-animals">
-  <img src="https://raw.githubusercontent.com/AZURIIEAL/ASCII-animals/main/docs/media/koi.gif" alt="ASCII koi swimming and racing for food pellets" width="100%">
+  <img src="assets/koi-pond.svg" alt="Koi made of ASCII cells swimming in a pond, eating food that drops in" width="100%">
 </a>
 
 # Hi, I'm Abin Binu 👋
