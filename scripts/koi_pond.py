@@ -299,7 +299,9 @@ RADII = [1.55, 1.95, 2.05, 1.95, 1.75, 1.5, 1.22, 0.98, 0.76, 0.55]  # head → 
 AMP = 0.5  # body sway at the tail stock, units (koi.ts: 0.7)
 TAIL_AMP = 1.0  # sway of the tail lobes, units (koi.ts: twice the body's)
 WAVE = 0.6  # radians of tail-beat phase per spine unit
-VARIETIES = ["kohaku", "showa", "yamabuki", "ogon", "tancho", "asagi", "chagoi", "kohaku", "showa"]
+# The first seven are in the pond from the start; the rest join as visitors feed it.
+VARIETIES = ["kohaku", "showa", "yamabuki", "ogon", "tancho", "asagi", "chagoi",
+             "bekko", "shiro", "kohaku", "yamabuki", "showa"]
 FIN_V = V0 + 2 * GAP + 0.7  # centre row of the pectoral fins
 
 
@@ -356,11 +358,18 @@ class Koi:
             if s < 0.8:
                 return "white"
             return "blue" if edge < 0.55 else "red"
+        if v == "bekko":  # white, with small black spots along the back
+            spot = vnoise(s * 1.4 + self.pat + side * 0.45 + lat * 0.6)
+            return "black" if spot > 0.74 and edge < 0.8 and s > 1.2 else "white"
+        if v == "shiro":  # shiro utsuri: black, wrapped in white
+            return "white" if nz > 0.56 else "black"
         return {"ogon": "orange", "yamabuki": "gold", "chagoi": "brown"}[v]
 
     def fin_pal(self, s: float, side: int) -> str:
-        if self.variety == "showa":
+        if self.variety in ("showa", "shiro"):
             return "black"
+        if self.variety == "bekko":
+            return "white"
         if self.variety == "asagi":
             return "red"
         return self.pal_for(s, side, 0, 1)
@@ -592,8 +601,9 @@ def feeding_svg(fish: Koi, rng: random.Random, pads: list[Pad]) -> str:
 # Scene
 
 
-def build(seed: int, fish_count: int, at: float | None) -> str:
-    rng = random.Random(seed)
+def build(seed: int, fish_count: int, at: float | None = None, caption: str | None = None) -> str:
+    """The whole pond as SVG text. Adding koi leaves the existing ones exactly where they were."""
+    rng = random.Random(seed)  # background, light and lily pads
     onload = f' onload="this.pauseAnimations();this.setCurrentTime({at})"' if at is not None else ""
 
     out = [
@@ -622,16 +632,14 @@ def build(seed: int, fish_count: int, at: float | None) -> str:
         f'<clipPath id="frame"><rect width="{W}" height="{H}" rx="16"/></clipPath>',
     ]
 
-    # Fish, spread across the width, deeper ones first so the shallow ones pass over them.
-    varieties = VARIETIES[:fish_count] if fish_count <= len(VARIETIES) else VARIETIES * 2
-    varieties = varieties[:fish_count]
-    rng.shuffle(varieties)
-    slots = list(range(fish_count))
-    rng.shuffle(slots)
+    # Each koi has its own random stream and a golden-ratio slot for where it swims and how deep,
+    # so koi number 8 joining the pond doesn't move koi 1 to 7. Deeper ones are drawn first.
     fish = []
     for i in range(fish_count):
-        cx = W * (slots[i] + 0.5) / fish_count
-        fish.append(Koi(i, rng, cx, varieties[i], depth=i / max(1, fish_count - 1)))
+        frng = random.Random(seed * 7919 + i * 104729)
+        cx = W * (0.1 + 0.8 * ((0.5 + i * 0.6180339887) % 1.0))
+        depth = (0.15 + i * 0.381966) % 1.0
+        fish.append(Koi(i, frng, cx, VARIETIES[i % len(VARIETIES)], depth))
     fish.sort(key=lambda f: -f.depth)
     for k, f in enumerate(fish):
         out.append(f'<path id="k{k}" d="{f.path.d()}"/>')
@@ -676,11 +684,17 @@ def build(seed: int, fish_count: int, at: float | None) -> str:
         Pad(W * 0.5 + rng.uniform(-220, 220), H - 8, 32, rng.uniform(-2.4, -0.8)),
     ]
     for f in fish:
-        out.append(feeding_svg(f, rng, pads))
+        out.append(feeding_svg(f, random.Random(seed * 31 + f.id), pads))
     for p in pads:
         out.append(p.svg(rng))
 
     out.append(f'<rect width="{W}" height="{H}" fill="url(#vignette)"/>')
+    if caption:
+        safe = caption.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        out.append(
+            f'<text x="{W - 20}" y="{H - 16}" style="font-size:11px;text-anchor:end" '
+            f'fill="#e5e7eb" fill-opacity=".5">{safe}</text>'
+        )
     out.append("</g>")
     out.append(
         f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="15.5" fill="none" stroke="#fff" stroke-opacity=".08"/>'
@@ -696,8 +710,9 @@ def main() -> None:
     ap.add_argument("--fish", type=int, default=7, help="how many koi (default 7)")
     ap.add_argument("-o", "--out", type=Path, default=root / "assets" / "koi-pond.svg")
     ap.add_argument("--at", type=float, help="freeze the animation at this many seconds (for previews)")
+    ap.add_argument("--caption", help="small text in the bottom-right corner")
     args = ap.parse_args()
-    svg = build(args.seed, args.fish, args.at)
+    svg = build(args.seed, args.fish, args.at, args.caption)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(svg, encoding="utf-8")
     print(f"wrote {args.out} ({len(svg.encode()) / 1024:.0f} KB)")
