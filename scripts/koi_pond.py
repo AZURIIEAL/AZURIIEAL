@@ -29,7 +29,10 @@ import random
 from pathlib import Path
 
 W, H = 1200, 360
-C = 12.0  # cell size, px
+C = 6.0  # cell size, px
+UNIT = 12.0  # px per koi body unit (koi.ts units) at scale 1; a koi is about 13 units long
+BG = 12.0  # spacing of the faint background glyph field, px
+GLYPHS_IN_TILES = C >= 9  # below that the glyph inside a tile is too small to read
 FONT = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
 
 # --------------------------------------------------------------------------------------------
@@ -135,12 +138,14 @@ def op_attr(op: float) -> str:
 
 
 def tile(x: float, y: float, pal: str, sh: float, op: float = 1.0) -> str:
-    """One cell: a rounded tile with a faint brightness glyph in it, centred on (x, y)."""
+    """One cell: a rounded tile (with a faint brightness glyph in it, if cells are big enough)."""
     t = round(clamp01(sh) * (STEPS - 1)) / (STEPS - 1)
     col = ramp(pal, t)
-    out = f'<use href="#c" x="{n(x)}" y="{n(y)}" fill="{hexc(col)}"{op_attr(op)}/>'
+    xa = f' x="{n(x)}"' if abs(x) > 0.005 else ""
+    ya = f' y="{n(y)}"' if abs(y) > 0.005 else ""
+    out = f'<use href="#c"{xa}{ya} fill="{hexc(col)}"{op_attr(op)}/>'
     ch = TILE_GLYPHS[min(len(TILE_GLYPHS) - 1, int(t * len(TILE_GLYPHS)))]
-    if ch != " ":
+    if GLYPHS_IN_TILES and ch != " ":
         lum = (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]) / 255
         gc = mix(col, (0, 0, 0), 0.32) if lum > 0.42 else mix(col, (255, 255, 255), 0.16)
         out += f'<text x="{n(x)}" y="{n(y + 2.3)}" fill="{hexc(gc)}"{op_attr(op)}>{ch}</text>'
@@ -283,23 +288,33 @@ def make_loop(rng: random.Random, cx: float) -> Loop:
 
 # --------------------------------------------------------------------------------------------
 # Koi
+#
+# Geometry ported from src/animals/koi.ts, in its body units: a spine of N points GAP apart,
+# a chain of tapered capsules through them, pectoral fins at segment 2 and two splayed tail
+# lobes. Cells are much smaller than a unit, so the outline comes through cleanly.
 
-RADII = [1.55, 1.95, 2.05, 1.95, 1.75, 1.5, 1.22, 0.98, 0.76, 0.55]  # head → tail (koi.ts)
-SEGMENTS = 8  # body segments at scale 1, one cell apart
-PLUMP = 1.18  # koi.ts spaces segments closer than a cell; widen to keep its proportions
+N, GAP, V0 = 10, 1.0, -4.6  # spine points, spacing, first point (head end)
+HEAD_V = -5.8  # where the mouth is
+RADII = [1.55, 1.95, 2.05, 1.95, 1.75, 1.5, 1.22, 0.98, 0.76, 0.55]  # head → tail
+AMP = 0.5  # body sway at the tail stock, units (koi.ts: 0.7)
+TAIL_AMP = 1.0  # sway of the tail lobes, units (koi.ts: twice the body's)
+WAVE = 0.6  # radians of tail-beat phase per spine unit
 VARIETIES = ["kohaku", "showa", "yamabuki", "ogon", "tancho", "asagi", "chagoi", "kohaku", "showa"]
-WAVE = 0.45  # radians of tail-beat phase between neighbouring segments
-SWAY = 0.3  # sideways sway at the tail, in cells
+FIN_V = V0 + 2 * GAP + 0.7  # centre row of the pectoral fins
 
 
-def radii_for(count: int, sc: float) -> list[float]:
-    out = []
-    for i in range(count):
-        x = i * (len(RADII) - 1) / (count - 1)
-        j = min(len(RADII) - 2, int(x))
-        r = (RADII[j] + (RADII[j + 1] - RADII[j]) * (x - j)) * sc * PLUMP
-        out.append(max(r, 1.0))  # keep faint flanks on the tail stock, so it tapers into the fan
-    return out
+def body_at(lat: float, v: float):
+    """Nearest capsule: (normalised distance, spine position, lateral offset, radius)."""
+    best, bs, br = 1e9, 0.0, 1.0
+    for i in range(N - 1):
+        py = v - (V0 + i * GAP)
+        t = clamp01(py / GAP)
+        dy = py - GAP * t
+        r = RADII[i] + (RADII[i + 1] - RADII[i]) * t
+        e = math.hypot(lat, dy) / r
+        if e < best:
+            best, bs, br = e, i + t, r
+    return best, bs, br
 
 
 class Koi:
@@ -307,21 +322,21 @@ class Koi:
         self.id = idx
         self.variety = variety
         self.pat = rng.uniform(0, 100)
-        self.sc = rng.uniform(0.85, 1.15)
-        self.n = round(SEGMENTS * self.sc)
-        self.radii = radii_for(self.n, self.sc)
+        self.u = UNIT * rng.uniform(0.85, 1.15)  # px per body unit
         self.path = make_loop(rng, cx)
         speed = rng.uniform(52, 70)
         self.dur = round(self.path.length / speed, 3)
         self.speed = self.path.length / self.dur  # exactly what the browser will do
-        self.lag = C / self.speed  # seconds between segments → one cell apart
-        self.x0 = (self.n + 2) * self.lag + rng.uniform(0, self.dur)
         self.beat = round(rng.uniform(0.9, 1.1) * 60 / self.speed, 3)  # tail-beat period, s
-        self.phi0 = 6 * self.beat + rng.uniform(0, self.beat)
+        self.phi0 = 8 * self.beat + rng.uniform(0, self.beat)
         self.depth = depth
         self.opacity = 1 - 0.4 * depth
+        self.cv = C / self.u  # body units per cell
+        self.rows, self.fins = self.rasterize()
+        tail_lag = (max(self.rows) * self.cv - HEAD_V) * self.u / self.speed
+        self.x0 = tail_lag + 1 + rng.uniform(0, self.dur)
 
-    # Where the head is at time t (seconds since the image started).
+    # Where the mouth is at time t (seconds since the image started), as distance along the path.
     def head_s(self, t: float) -> float:
         return ((t + self.x0) % self.dur) / self.dur * self.path.length
 
@@ -335,102 +350,105 @@ class Koi:
         if v == "showa":
             n2 = vnoise(s * 0.6 + self.pat * 2.3 + side * 0.3)
             return "red" if nz > 0.58 else ("white" if n2 > 0.62 else "black")
-        if v == "tancho":
-            return "red" if s < 1.3 and abs(lat) <= 1 else "white"
-        if v == "asagi":
-            if s < 1.0:
+        if v == "tancho":  # white, with one round red crown
+            return "red" if math.hypot(lat, s - 0.9) < 0.95 else "white"
+        if v == "asagi":  # blue-grey back, red flanks, pale head
+            if s < 0.8:
                 return "white"
-            return "blue" if abs(lat) <= r * 0.5 else "red"
+            return "blue" if edge < 0.55 else "red"
         return {"ogon": "orange", "yamabuki": "gold", "chagoi": "brown"}[v]
 
-    def fin_pal(self) -> str:
-        return {"showa": "black", "asagi": "red", "tancho": "white", "kohaku": "white"}.get(
-            self.variety, self.pal_for(2, 1, 0, 1)
-        )
+    def fin_pal(self, s: float, side: int) -> str:
+        if self.variety == "showa":
+            return "black"
+        if self.variety == "asagi":
+            return "red"
+        return self.pal_for(s, side, 0, 1)
 
-    def body_cells(self, i: int) -> list[str]:
-        r = self.radii[i]
-        s = i * 9 / (self.n - 1)
-        out = []
-        for lat in range(-4, 5):
-            e = abs(lat) / r
-            cov = soft_cov(e)
-            if cov < 0.12:
-                continue
-            side = -1 if lat < 0 else 1
-            pal = self.pal_for(s, side, lat, r)
-            sh = 0.42 + 0.3 * (1 - clamp01(abs(lat) / r))  # light back, darker flanks
-            sh -= 0.45 * smooth(0.7, 1.0, e) * sh  # rim
-            sh += (hash2(i * 3 + 31, lat * 2 + self.id * 17) - 0.5) * 0.12  # mottling
-            sh -= 0.1 * clamp01((s - 6) / 3)  # tail end a bit darker
-            if i == 0:
-                if lat == 0 and self.variety != "tancho":
-                    sh = 0.97  # head highlight
-                if abs(lat) == 1:
-                    pal, sh = "black", 0.05  # eyes
-            out.append(tile(0, lat * C, pal, sh, cov))
-        if i == 0:  # snout, one cell ahead
-            rs = r * 0.7
-            for lat in (-1, 0, 1):
-                cov = soft_cov(abs(lat) / rs)
+    def rasterize(self):
+        """Lay the fish out straight and decide every cell, as koi.ts cellFn does.
+
+        Returns rows {row index: [(y, pal, shade, cover)]} for the body and tail, and the two
+        pectoral fins {side: [(x, y, pal, shade, cover)]} relative to the fin row.
+        """
+        cv = self.cv
+        rows: dict[int, list] = {}
+        fins: dict[int, list] = {-1: [], 1: []}
+        fin_k = round(FIN_V / cv)
+        jmax = math.ceil(4.2 / cv)
+        for k in range(math.floor(-6.4 / cv), math.ceil(8.0 / cv) + 1):
+            v = k * cv
+            for j in range(-jmax, jmax + 1):
+                lat = j * cv
+                side = -1 if lat < 0 else 1
+                body = None
+                e, bs, br = body_at(lat, v)
+                cov = soft_cov(e)
                 if cov >= 0.12:
-                    out.append(tile(C, lat * C, self.pal_for(0, 1, lat, r), 0.6 - 0.1 * abs(lat), cov))
-        return out
+                    pal = self.pal_for(bs, side, lat, br)
+                    sh = 0.42 + 0.3 * (1 - clamp01(abs(lat) / br))  # light back, darker flanks
+                    sh -= 0.45 * smooth(0.7, 1.0, e) * sh  # rim
+                    sh += (hash2(math.floor(lat * 1.5) + 31, math.floor(v * 1.5) + self.id * 17) - 0.5) * 0.12
+                    sh -= 0.1 * clamp01((bs - 6) / 3)  # tail end a bit darker
+                    if lat * lat + (v - (V0 - 0.2)) ** 2 < 0.2 and self.variety != "tancho":
+                        sh = 0.97  # head highlight
+                    if (abs(lat) - 1.15) ** 2 + (v - V0 - 0.4) ** 2 < 0.16:
+                        pal, sh = "black", 0.05  # eyes
+                    body = (pal, sh, cov)
+                    if cov > 0.6:
+                        rows.setdefault(k, []).append((j * C, *body))
+                        continue
+                # Pectoral fins (swept back) and the two tail lobes.
+                fe = ellipse(abs(lat), v, RADII[2] + 0.7, FIN_V, 1.2, 0.5, 0.65)
+                tv = v - (V0 + (N - 1) * GAP)
+                te = min(
+                    ellipse(lat, tv, -0.75, 1.5, 0.55, 1.65, 0.5),
+                    ellipse(lat, tv, 0.75, 1.5, 0.55, 1.65, -0.5),
+                )
+                ee = min(fe, te)
+                fcov = soft_cov(ee) * (0.6 if fe < te else 0.75)
+                if fcov >= 0.1 and (body is None or fcov > body[2]):
+                    pal = self.fin_pal(2 if fe < te else N - 1, side)
+                    sh = 0.5 - 0.3 * smooth(0.6, 1.0, ee)
+                    sh += (hash2(math.floor(lat * 2), math.floor(v * 2) + self.id * 5) - 0.5) * 0.1
+                    if fe < te:
+                        fins[side].append((-(v - fin_k * cv) * self.u, j * C, pal, sh, fcov))
+                    else:
+                        rows.setdefault(k, []).append((j * C, pal, sh, fcov))
+                elif body:
+                    rows.setdefault(k, []).append((j * C, *body))
+        return rows, fins
 
-    def fin_cells(self, side: int) -> list[str]:
-        """Pectoral fin on one side of segment 2: a short, swept-back, half-transparent paddle."""
-        out = []
-        for a in range(0, 3):  # cells behind segment 2 (positive = toward the tail)
-            row_r = self.radii[min(self.n - 1, 2 + a)]
-            lat = math.floor(row_r + 0.16) + 1  # first cell clear of the body
-            if a > 1 and row_r > 1.6:
-                continue
-            e = ellipse(lat - row_r, a, 0.5, 0.6, 0.9, 1.25, 0.5)
-            cov = soft_cov(e)
-            if cov < 0.15:
-                continue
-            sh = 0.48 - 0.2 * smooth(0.6, 1.0, e) + (hash2(lat * 2, a * 2 + self.id * 5) - 0.5) * 0.1
-            out.append(tile(-a * C, side * lat * C, self.fin_pal(), sh, cov * 0.45))
-        return out
-
-    def tail_cells(self) -> list[str]:
-        """A fan behind the last segment: narrow at the root, splayed at the tips."""
-        out = []
-        rows = [(1, (-1, 0, 1)), (2, (-2, -1, 1, 2))]
-        if self.sc > 1.0:
-            rows.append((3, (-2, 2)))
-        for a, lats in rows:
-            for lat in lats:
-                tip = a == rows[-1][0]
-                sh = 0.5 - (0.12 if tip else 0) + (hash2(lat * 2, a * 2 + self.id * 5) - 0.5) * 0.1
-                out.append(tile(-a * C, lat * C, self.fin_pal(), sh, 0.55 if tip else 0.72))
-        return out
+    def sway(self, v: float) -> float:
+        """Sideways sway amplitude, px, for the row at body position v."""
+        i = (v - V0) / GAP
+        if i <= N - 1:
+            return AMP * self.u * clamp01(i / (N - 1))
+        return (AMP + (TAIL_AMP - AMP) * clamp01(i - (N - 1))) * self.u
 
     def svg(self, pid: str) -> str:
-        wave_lag = WAVE / (2 * math.pi) * self.beat
+        fin_k = round(FIN_V / self.cv)
+        dur = n(self.dur, 3)
         out = [f'<g opacity="{n(self.opacity)}">']
-        for i in reversed(range(self.n)):  # tail first, so the head is drawn on top
-            begin = -(self.x0 - i * self.lag)
+        for k in sorted(self.rows, reverse=True):  # tail first, so the head is drawn on top
+            v = k * self.cv
+            lag = (v - HEAD_V) * self.u / self.speed  # seconds behind the mouth
             out.append(
-                f'<g><animateMotion dur="{n(self.dur, 3)}s" begin="{n(begin, 3)}s" '
+                f'<g><animateMotion dur="{dur}s" begin="{n(-(self.x0 - lag), 3)}s" '
                 f'repeatCount="indefinite" rotate="auto"><mpath href="#{pid}"/></animateMotion><g>'
             )
-            amp = SWAY * C * (i / (self.n - 1))
+            amp = self.sway(v)
             if amp > 0.05:
-                out.append(osc("translate", amp, self.beat, -(self.phi0 - i * wave_lag)))
-            if i == self.n - 1:
-                tb = -(self.phi0 - (i + 1.5) * wave_lag)
-                out.append("<g>" + osc("rotate", 16, self.beat, tb) + "".join(self.tail_cells()) + "</g>")
-            if i == 2:
+                phase = max(0.0, (v - V0) / GAP) * WAVE / (2 * math.pi) * self.beat
+                out.append(osc("translate", amp, self.beat, -(self.phi0 - phase)))
+            if k == fin_k:
+                _, _, r_root = body_at(0, FIN_V)
                 for side in (-1, 1):
-                    pivot = f" 0 {n(side * self.radii[2] * C * 0.8)}"
-                    out.append(
-                        "<g>"
-                        + osc("rotate", 14 * side, self.beat * 1.9, -(self.phi0 + side * 0.2), pivot)
-                        + "".join(self.fin_cells(side))
-                        + "</g>"
-                    )
-            out.extend(self.body_cells(i))
+                    pivot = f" 0 {n(side * r_root * self.u)}"
+                    cells = "".join(tile(x, y, p, sh, c) for x, y, p, sh, c in self.fins[side])
+                    paddle = osc("rotate", 14 * side, self.beat * 1.9, -(self.phi0 + side * 0.2), pivot)
+                    out.append(f"<g>{paddle}{cells}</g>")
+            out.extend(tile(0, y, p, sh, c) for y, p, sh, c in self.rows[k])
             out.append("</g></g>")
         out.append("</g>")
         return "".join(out)
@@ -441,11 +459,20 @@ class Koi:
 
 
 class Pad:
+    """A lily pad on the surface, in cells on the background grid. r is in px."""
+
     def __init__(self, cx, cy, r, notch, flower=False):
         self.cx, self.cy, self.r, self.notch, self.flower = cx, cy, r, notch, flower
 
     def covers(self, x, y, margin=0.0) -> bool:
-        return math.hypot(x - self.cx, y - self.cy) < self.r * C + margin
+        return math.hypot(x - self.cx, y - self.cy) < self.r + margin
+
+    def cells(self, cx, cy, reach):
+        """Grid cells within `reach` px of (cx, cy): (x, y, distance, angle, col, row)."""
+        for col in range(int((cx - reach) // C), int((cx + reach) // C) + 1):
+            for row in range(int((cy - reach) // C), int((cy + reach) // C) + 1):
+                x, y = (col + 0.5) * C, (row + 0.5) * C
+                yield x, y, math.hypot(x - cx, y - cy), math.atan2(y - cy, x - cx), col, row
 
     def svg(self, rng: random.Random) -> str:
         out = ["<g>"]
@@ -455,43 +482,37 @@ class Pad:
             f'keyTimes="0;.5;1" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1" '
             f'dur="{n(rng.uniform(8, 12), 1)}s" repeatCount="indefinite"/>'
         )
-        c0, c1 = int((self.cx - (self.r + 1) * C) // C), int((self.cx + (self.r + 1) * C) // C)
-        r0, r1 = int((self.cy - (self.r + 1) * C) // C), int((self.cy + (self.r + 1) * C) // C)
-        for col in range(c0, c1 + 1):
-            for row in range(r0, r1 + 1):
-                px, py = (col + 0.5) * C, (row + 0.5) * C
-                ux, uy = (px - self.cx) / C, (py - self.cy) / C
-                d = math.hypot(ux, uy)
-                e = d / self.r
-                cov = soft_cov(e)
-                if cov < 0.15:
-                    continue
-                ang = math.atan2(uy, ux)
-                if d > 0.6 and angdiff(ang, self.notch) < 0.3:
-                    continue  # the notch
-                spoke = min(angdiff(ang, self.notch + k * 2 * math.pi / 7) for k in range(1, 7))
-                sh = 0.3 + 0.2 * e + (hash2(col, row) - 0.5) * 0.1  # cupped: lighter toward the rim
-                if d > 0.8 and spoke * d < 0.5:
-                    sh -= 0.12  # veins
-                if e > 0.82:
-                    sh += 0.1  # curled rim
-                out.append(tile(px, py, "lily", sh, cov))
+        for x, y, d, ang, col, row in self.cells(self.cx, self.cy, self.r * 1.15):
+            e = d / self.r
+            cov = soft_cov(e)
+            if cov < 0.15:
+                continue
+            if d > 7 and angdiff(ang, self.notch) < 0.28:
+                continue  # the notch
+            spoke = min(angdiff(ang, self.notch + k * 2 * math.pi / 9) for k in range(1, 9))
+            sh = 0.3 + 0.2 * e + (hash2(col // 2, row // 2) - 0.5) * 0.1  # cupped: lighter toward the rim
+            if d > 8 and spoke * d < 3.2:
+                sh -= 0.12  # veins
+            if e > 0.86:
+                sh += 0.1  # curled rim
+            out.append(tile(x, y, "lily", sh, cov))
         if self.flower:
-            fx = (int(self.cx // C) - 1 + 0.5) * C
-            fy = (int(self.cy // C) - 1 + 0.5) * C
-            for ux, uy, pal, sh in [(0, 0, "gold", 0.88)] + [
-                (ux, uy, "lotus", 0.8 if ux == 0 or uy == 0 else 0.62)
-                for ux in (-1, 0, 1)
-                for uy in (-1, 0, 1)
-                if ux or uy
-            ]:
-                out.append(tile(fx + ux * C, fy + uy * C, pal, sh))
-            out.append(
-                '<g><animate attributeName="opacity" values=".45;.95;.45" dur="7s" repeatCount="indefinite"/>'
-            )
-            for ux, uy in ((0, -2), (2, 0), (0, 2), (-2, 0)):
-                out.append(tile(fx + ux * C, fy + uy * C, "lotus", 0.52))
+            fx, fy = self.cx - 10, self.cy - 10
+            outer, inner = [], []
+            for x, y, d, ang, col, row in self.cells(fx, fy, 30):
+                axis_o = min(angdiff(ang, k * math.pi / 4) for k in range(8))
+                axis_i = min(angdiff(ang, math.pi / 8 + k * math.pi / 4) for k in range(8))
+                jitter = (hash2(col, row) - 0.5) * 0.06
+                if d < 6:
+                    inner.append(tile(x, y, "gold", 0.86 + jitter))
+                elif d < 18 and axis_i < 0.5 * (1 - (d / 18) ** 1.6) + 0.06:
+                    inner.append(tile(x, y, "lotus", 0.92 - 0.22 * d / 18 + jitter))  # pale base, pink tips
+                elif d < 26 and axis_o < 0.38 * (1 - (d / 26) ** 1.6) + 0.05:
+                    outer.append(tile(x, y, "lotus", 0.74 - 0.16 * d / 26 + jitter))
+            out.append('<g><animate attributeName="opacity" values=".55;1;.55" dur="7s" repeatCount="indefinite"/>')
+            out.extend(outer)
             out.append("</g>")
+            out.extend(inner)
         out.append("</g>")
         return "".join(out)
 
@@ -510,7 +531,7 @@ def feeding_svg(fish: Koi, rng: random.Random, pads: list[Pad]) -> str:
         for _ in range(count - 1):
             gaps.append(gaps[-1] + rng.uniform(7, 14))
         t0 = rng.uniform(lead + 0.4, D - gaps[-1] / fish.speed - 1.0)
-        s_mouth = fish.head_s(t0) + 1.3 * C
+        s_mouth = fish.head_s(t0) + 2.0
         pellets = []
         for g in gaps:
             x, y, a = fish.path.at(s_mouth + g)
@@ -518,7 +539,7 @@ def feeding_svg(fish: Koi, rng: random.Random, pads: list[Pad]) -> str:
             pellets.append((x - math.sin(a) * off, y + math.cos(a) * off, t0 + g / fish.speed))
         if not all(70 < x < W - 70 and 45 < y < H - 45 for x, y, _ in pellets):
             continue
-        if any(p.covers(x, y, 2 * C) for p in pads for x, y, _ in pellets):
+        if any(p.covers(x, y, 24) for p in pads for x, y, _ in pellets):
             continue
         hx, hy, _ = fish.path.at(fish.head_s(t0 - lead))
         if not (10 < hx < W - 10 and 10 < hy < H - 10):
@@ -587,7 +608,7 @@ def build(seed: int, fish_count: int, at: float | None) -> str:
         "</style>",
         "<defs>",
         f'<rect id="c" x="{n(-C * 0.42)}" y="{n(-C * 0.42)}" width="{n(C * 0.84)}" height="{n(C * 0.84)}" rx="{n(C * 0.18)}"/>',
-        f'<rect id="p" x="{n(-C * 0.22)}" y="{n(-C * 0.22)}" width="{n(C * 0.44)}" height="{n(C * 0.44)}" rx="1.2"/>',
+        '<rect id="p" x="-2.6" y="-2.6" width="5.2" height="5.2" rx="1.2"/>',
         '<radialGradient id="water" cx="50%" cy="45%" r="75%">'
         '<stop offset="0" stop-color="#0c1315"/><stop offset="1" stop-color="#08090b"/></radialGradient>',
         '<radialGradient id="glow"><stop offset="0" stop-color="#5eead4" stop-opacity=".055"/>'
@@ -622,13 +643,13 @@ def build(seed: int, fish_count: int, at: float | None) -> str:
 
     # Background glyph field, a third of it slowly shimmering.
     out.append('<g class="b" fill="#e5e7eb">')
-    for row in range(int(H // C)):
-        for col in range(int(W // C)):
+    for row in range(int(H // BG)):
+        for col in range(int(W // BG)):
             if rng.random() >= 0.07:
                 continue
             ch = rng.choice(BG_GLYPHS).replace("\\", "&#92;")
             a = 0.05 + 0.07 * rng.random()
-            x, y = (col + 0.5) * C, (row + 0.5) * C + 2.6
+            x, y = (col + 0.5) * BG, (row + 0.5) * BG + 2.6
             if rng.random() < 0.35:
                 style = f' class="s" style="animation-delay:-{n(rng.uniform(0, 9), 1)}s;animation-duration:{n(rng.uniform(5, 11), 1)}s"'
             else:
@@ -650,9 +671,9 @@ def build(seed: int, fish_count: int, at: float | None) -> str:
         out.append(f.svg(f"k{k}"))
 
     pads = [
-        Pad(W - 64 + rng.uniform(-12, 12), 30 + rng.uniform(-6, 6), 5.2, rng.uniform(1.8, 2.6)),
-        Pad(96 + rng.uniform(-12, 12), H - 40 + rng.uniform(-6, 6), 4.3, rng.uniform(-1.2, -0.4), flower=True),
-        Pad(W * 0.5 + rng.uniform(-220, 220), H - 8, 2.7, rng.uniform(-2.4, -0.8)),
+        Pad(W - 64 + rng.uniform(-12, 12), 30 + rng.uniform(-6, 6), 62, rng.uniform(1.8, 2.6)),
+        Pad(96 + rng.uniform(-12, 12), H - 40 + rng.uniform(-6, 6), 52, rng.uniform(-1.2, -0.4), flower=True),
+        Pad(W * 0.5 + rng.uniform(-220, 220), H - 8, 32, rng.uniform(-2.4, -0.8)),
     ]
     for f in fish:
         out.append(feeding_svg(f, rng, pads))
